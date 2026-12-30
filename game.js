@@ -293,12 +293,15 @@
       };
     });
 
-    // 4. Dormant Spore Dead-End Objects terminating outer side branches
+    // 4. Dormant Spore Dead-End Obstacles (branch terminals + conveyor pathway hazards)
     state.deadEnds = [
-      { x: convX - 58, y: convY + convHeight * 0.5, radius: 18, anchorX: convX, anchorY: convY + convHeight * 0.5 },
-      { x: convX + convWidth + 58, y: convY + convHeight * 0.5, radius: 18, anchorX: convX + convWidth, anchorY: convY + convHeight * 0.5 },
-      { x: convX + convWidth * 0.16, y: convY - 122, radius: 15, anchorX: state.rheostatArrays[0].x, anchorY: state.rheostatArrays[0].y - 13 },
-      { x: convX + convWidth * 0.84, y: convY - 122, radius: 15, anchorX: state.rheostatArrays[2].x, anchorY: state.rheostatArrays[2].y - 13 },
+      { id: 0, x: convX - 58, y: convY + convHeight * 0.5, radius: 18, anchorX: convX, anchorY: convY + convHeight * 0.5, dangerRadius: 34, warned: false, onPath: false },
+      { id: 1, x: convX + convWidth + 58, y: convY + convHeight * 0.5, radius: 18, anchorX: convX + convWidth, anchorY: convY + convHeight * 0.5, dangerRadius: 34, warned: false, onPath: false },
+      { id: 2, x: convX + convWidth * 0.16, y: convY - 122, radius: 15, anchorX: state.rheostatArrays[0].x, anchorY: state.rheostatArrays[0].y - 13, dangerRadius: 30, warned: false, onPath: false },
+      { id: 3, x: convX + convWidth * 0.84, y: convY - 122, radius: 15, anchorX: state.rheostatArrays[2].x, anchorY: state.rheostatArrays[2].y - 13, dangerRadius: 30, warned: false, onPath: false },
+      // Pathway hazard dead-ends positioned along the conveyor track
+      { id: 4, x: convX + convWidth * 0.37, y: convY + convHeight + 18, radius: 13, anchorX: convX + convWidth * 0.37, anchorY: convY + convHeight, dangerRadius: 32, warned: false, onPath: true },
+      { id: 5, x: convX + convWidth * 0.63, y: convY + convHeight + 18, radius: 13, anchorX: convX + convWidth * 0.63, anchorY: convY + convHeight, dangerRadius: 32, warned: false, onPath: true },
     ];
   }
 
@@ -640,11 +643,28 @@
       if (p.life <= 0) state.popups.splice(i, 1);
     }
 
+    // Check pointer proximity to dormant spore dead-end obstacles
+    for (const d of state.deadEnds) {
+      if (state.pointer.active) {
+        const dist = Math.hypot(state.pointer.x - d.x, state.pointer.y - d.y);
+        d.warned = dist <= d.dangerRadius;
+      } else {
+        d.warned = false;
+      }
+    }
+
     for (const pod of state.conveyor.pods) {
       const px = state.conveyor.x + 14 + pod.t * (state.conveyor.width - 28);
       const py = state.conveyor.y + state.conveyor.height * 0.5;
       let speedFactor = 1;
       let nearAny = false;
+
+      // Highlight nearby pathway dead-end warning when a pod approaches
+      for (const d of state.deadEnds) {
+        if (d.onPath && Math.abs(px - d.x) < 26) {
+          d.warned = true;
+        }
+      }
 
       for (const b of state.barriers) {
         const dist = b.x - px;
@@ -1286,27 +1306,40 @@
 
   function drawDeadEnds() {
     for (const d of state.deadEnds) {
+      const pulse = 0.6 + Math.sin(state.time * 4.5 + d.id) * 0.4;
+
       // Dormant branch stem
       ctx.beginPath();
       ctx.moveTo(d.anchorX, d.anchorY);
       ctx.lineTo(d.x, d.y);
-      ctx.strokeStyle = "rgba(88, 98, 96, 0.55)";
+      ctx.strokeStyle = d.warned ? "rgba(255, 110, 92, 0.72)" : "rgba(88, 98, 96, 0.55)";
       ctx.lineWidth = 4;
       ctx.setLineDash([5, 5]);
       ctx.stroke();
       ctx.setLineDash([]);
 
+      // Danger warning ring when hovered or pod approaches
+      if (d.warned) {
+        ctx.beginPath();
+        ctx.arc(d.x, d.y, d.radius + 7 + pulse * 3, 0, Math.PI * 2);
+        ctx.strokeStyle = `rgba(255, 110, 92, ${(0.45 + pulse * 0.35).toFixed(3)})`;
+        ctx.lineWidth = 1.6;
+        ctx.setLineDash([4, 4]);
+        ctx.stroke();
+        ctx.setLineDash([]);
+      }
+
       // Encrusted dormant spore bulb
       ctx.beginPath();
-      ctx.fillStyle = "#141a1b";
-      ctx.strokeStyle = "#4b5a59";
+      ctx.fillStyle = d.warned ? "#261414" : "#141a1b";
+      ctx.strokeStyle = d.warned ? "#ff6e5c" : "#4b5a59";
       ctx.lineWidth = 2.5;
       ctx.arc(d.x, d.y, d.radius, 0, Math.PI * 2);
       ctx.fill();
       ctx.stroke();
 
       // Subtle inner dead-end X / seal mark
-      ctx.strokeStyle = "rgba(180, 125, 92, 0.55)";
+      ctx.strokeStyle = d.warned ? "rgba(255, 130, 110, 0.9)" : "rgba(180, 125, 92, 0.55)";
       ctx.lineWidth = 2;
       const m = d.radius * 0.42;
       ctx.beginPath();
@@ -1315,6 +1348,14 @@
       ctx.moveTo(d.x + m, d.y - m);
       ctx.lineTo(d.x - m, d.y + m);
       ctx.stroke();
+
+      // Warning badge near dangerous dead-end
+      if (d.warned) {
+        ctx.fillStyle = "#ff8575";
+        ctx.font = "700 9px 'Segoe UI', system-ui, sans-serif";
+        ctx.textAlign = "center";
+        ctx.fillText("! HAZARD", d.x, d.y + d.radius + 14);
+      }
     }
   }
 
