@@ -74,9 +74,26 @@
     hoveredArrayId: null,
     dragState: null, // { id, startY, startLevel, moved }
     arrayFlash: {}, // { [id]: intensity 0..1 }
+    rhythm: {
+      phaseIndex: 0,
+      timer: 0,
+      duration: 6.5, // seconds per rhythm phase
+      beatPulse: 0, // 0..1 decay on phase shift
+      streak: 0,
+      syncedBeats: 0,
+      feedbackText: "",
+      feedbackTimer: 0,
+      feedbackColor: "#4be3b5",
+    },
     keysHeld: new Set(),
     pointer: { x: 0, y: 0, active: false },
   };
+
+  const RHYTHM_PHASES = [
+    { name: "SURGE", target: 30, color: "#4be3b5", rgb: "75, 227, 181" },
+    { name: "STEADY", target: 55, color: "#f5b951", rgb: "245, 185, 81" },
+    { name: "DAMPEN", target: 80, color: "#57d6ff", rgb: "87, 214, 255" },
+  ];
 
   // ---------------------------------------------------------------------------
   // Canvas Setup & DPR Scaling
@@ -381,6 +398,13 @@
     rheostatReadout.textContent = "50 Ω";
     state.level = 1;
     state.score = 0;
+    state.rhythm.phaseIndex = 0;
+    state.rhythm.timer = 0;
+    state.rhythm.beatPulse = 0;
+    state.rhythm.streak = 0;
+    state.rhythm.syncedBeats = 0;
+    state.rhythm.feedbackText = "";
+    state.rhythm.feedbackTimer = 0;
     createNetwork();
     buildGameplayObjects();
     updateHud();
@@ -562,9 +586,58 @@
       pod.t = (pod.t + beltSpeed * dt) % 1;
     }
 
+    // Advance rhythm-based phase system during gameplay
+    const rh = state.rhythm;
+    rh.beatPulse = Math.max(0, rh.beatPulse - dt * 2.4);
+    if (rh.feedbackTimer > 0) {
+      rh.feedbackTimer = Math.max(0, rh.feedbackTimer - dt);
+    }
+
     if (state.mode === "playing") {
-      // Gently accumulate score proportional to network balance
-      state.score += (state.balancePct / 100) * 12 * dt;
+      rh.timer += dt;
+      const phase = RHYTHM_PHASES[rh.phaseIndex];
+      const diff = Math.abs(effectiveResistance - phase.target);
+      const inSync = diff <= 12;
+
+      // Score accrues faster when synced with the active rhythm phase
+      const syncMultiplier = inSync ? 1.8 + rh.streak * 0.25 : 0.45;
+      state.score += (state.balancePct / 100) * 12 * syncMultiplier * dt;
+
+      if (rh.timer >= rh.duration) {
+        rh.timer -= rh.duration;
+        rh.beatPulse = 1;
+
+        if (diff <= 6) {
+          rh.streak = Math.min(8, rh.streak + 1);
+          rh.syncedBeats += 1;
+          const bonus = 150 + rh.streak * 25;
+          state.score += bonus;
+          rh.feedbackText = `PERFECT! +${bonus}  (${rh.streak}x)`;
+          rh.feedbackColor = "#f5b951";
+        } else if (diff <= 14) {
+          rh.streak = Math.min(8, rh.streak + 1);
+          rh.syncedBeats += 1;
+          const bonus = 75 + rh.streak * 15;
+          state.score += bonus;
+          rh.feedbackText = `SYNC +${bonus}  (${rh.streak}x)`;
+          rh.feedbackColor = "#4be3b5";
+        } else {
+          rh.streak = 0;
+          rh.feedbackText = `MISS  (TARGET ${phase.target}Ω)`;
+          rh.feedbackColor = "#ff7b7b";
+        }
+        rh.feedbackTimer = 1.6;
+
+        // Level up every 3 synced beats
+        if (rh.syncedBeats > 0 && rh.syncedBeats % 3 === 0) {
+          state.level += 1;
+          rh.duration = Math.max(4.2, 6.5 - (state.level - 1) * 0.35);
+        }
+
+        // Advance to next rhythm phase
+        rh.phaseIndex = (rh.phaseIndex + 1) % RHYTHM_PHASES.length;
+      }
+
       updateHud();
     }
   }
@@ -950,6 +1023,62 @@
       c.x + c.width - 10,
       c.y + c.height + 16
     );
+
+    // Rhythm phase bar & timing cue on the left side beneath the conveyor
+    if (state.mode === "playing") {
+      const rh = state.rhythm;
+      const phase = RHYTHM_PHASES[rh.phaseIndex];
+      const progress = Math.min(1, rh.timer / rh.duration);
+      const eff = getEffectiveResistance();
+      const diff = Math.abs(eff - phase.target);
+      const inSync = diff <= 12;
+
+      const barX = c.x + 10;
+      const barY = c.y + c.height + 12;
+      const barW = Math.min(230, c.width * 0.42);
+      const barH = 5;
+
+      // Track background
+      ctx.fillStyle = "rgba(255, 255, 255, 0.12)";
+      ctx.beginPath();
+      ctx.roundRect(barX, barY, barW, barH, 3);
+      ctx.fill();
+
+      // Phase progress fill
+      ctx.fillStyle = phase.color;
+      ctx.shadowColor = phase.color;
+      ctx.shadowBlur = rh.beatPulse * 14 + (inSync ? 6 : 0);
+      ctx.beginPath();
+      ctx.roundRect(barX, barY, barW * progress, barH, 3);
+      ctx.fill();
+      ctx.shadowBlur = 0;
+
+      // Phase label + target resistance
+      ctx.textAlign = "left";
+      ctx.font = "700 10px 'Segoe UI', system-ui, sans-serif";
+      ctx.fillStyle = inSync ? "#ffe3a8" : phase.color;
+      const streakTxt = rh.streak > 0 ? `  ·  ${rh.streak}x` : "";
+      ctx.fillText(
+        `${phase.name}  TARGET ${phase.target}Ω${streakTxt}`,
+        barX,
+        barY + 17
+      );
+
+      // Floating timing reward feedback above conveyor center
+      if (rh.feedbackTimer > 0 && rh.feedbackText) {
+        const alpha = Math.min(1, rh.feedbackTimer / 0.6);
+        const rise = (1.6 - rh.feedbackTimer) * 14;
+        ctx.save();
+        ctx.globalAlpha = alpha;
+        ctx.textAlign = "center";
+        ctx.font = "700 14px 'Segoe UI', system-ui, sans-serif";
+        ctx.fillStyle = rh.feedbackColor;
+        ctx.shadowColor = rh.feedbackColor;
+        ctx.shadowBlur = 12;
+        ctx.fillText(rh.feedbackText, c.x + c.width * 0.5, c.y - 82 - rise);
+        ctx.restore();
+      }
+    }
   }
 
   function drawRheostatArrays() {
