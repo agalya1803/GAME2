@@ -11,6 +11,10 @@
   const statusBar = document.getElementById("status-bar");
   const titleScreen = document.getElementById("title-screen");
   const pauseScreen = document.getElementById("pause-screen");
+  const levelCompleteScreen = document.getElementById("level-complete-screen");
+  const levelCompleteStats = document.getElementById("level-complete-stats");
+  const btnNextLevel = document.getElementById("btn-next-level");
+  const btnReplayLevel = document.getElementById("btn-replay-level");
 
   const hudLevel = document.getElementById("hud-level");
   const hudScore = document.getElementById("hud-score");
@@ -87,6 +91,13 @@
       feedbackText: "",
       feedbackTimer: 0,
       feedbackColor: "#4be3b5",
+    },
+    objectives: {
+      cleanPasses: 0,
+      targetPasses: 5,
+      syncedBeats: 0,
+      targetBeats: 3,
+      completed: false,
     },
     keysHeld: new Set(),
     pointer: { x: 0, y: 0, active: false },
@@ -392,6 +403,11 @@
     pauseScreen.classList.toggle("hidden", nextMode !== "paused");
     pauseScreen.setAttribute("aria-hidden", String(nextMode !== "paused"));
 
+    if (levelCompleteScreen) {
+      levelCompleteScreen.classList.toggle("hidden", nextMode !== "levelComplete");
+      levelCompleteScreen.setAttribute("aria-hidden", String(nextMode !== "levelComplete"));
+    }
+
     const showHud = nextMode !== "title";
     hud.classList.toggle("hidden", !showHud);
     hud.setAttribute("aria-hidden", String(!showHud));
@@ -413,6 +429,9 @@
     state.rhythm.syncedBeats = 0;
     state.rhythm.feedbackText = "";
     state.rhythm.feedbackTimer = 0;
+    state.objectives.cleanPasses = 0;
+    state.objectives.syncedBeats = 0;
+    state.objectives.completed = false;
     createNetwork();
     buildGameplayObjects();
     updateHud();
@@ -680,6 +699,9 @@
             pod.lastBarrierId = b.id;
             if (pod.color.name === b.color.name) {
               state.score += 20;
+              if (state.level === 1 && !state.objectives.completed) {
+                state.objectives.cleanPasses += 1;
+              }
               spawnSparks(b.x, py, b.color.hex, 7);
               spawnPopup(b.x, py - 34, "+20 PASS", b.color.hex);
             } else {
@@ -724,6 +746,9 @@
         if (diff <= 6) {
           rh.streak = Math.min(8, rh.streak + 1);
           rh.syncedBeats += 1;
+          if (state.level === 1 && !state.objectives.completed) {
+            state.objectives.syncedBeats += 1;
+          }
           const bonus = 150 + rh.streak * 25;
           state.score += bonus;
           rh.feedbackText = `PERFECT! +${bonus}  (${rh.streak}x)`;
@@ -731,6 +756,9 @@
         } else if (diff <= 14) {
           rh.streak = Math.min(8, rh.streak + 1);
           rh.syncedBeats += 1;
+          if (state.level === 1 && !state.objectives.completed) {
+            state.objectives.syncedBeats += 1;
+          }
           const bonus = 75 + rh.streak * 15;
           state.score += bonus;
           rh.feedbackText = `SYNC +${bonus}  (${rh.streak}x)`;
@@ -750,6 +778,21 @@
 
         // Advance to next rhythm phase
         rh.phaseIndex = (rh.phaseIndex + 1) % RHYTHM_PHASES.length;
+      }
+
+      // Check Level 1 completion objectives
+      if (
+        state.level === 1 &&
+        !state.objectives.completed &&
+        state.objectives.cleanPasses >= state.objectives.targetPasses &&
+        state.objectives.syncedBeats >= state.objectives.targetBeats
+      ) {
+        state.objectives.completed = true;
+        if (levelCompleteStats) {
+          levelCompleteStats.textContent =
+            `Score: ${Math.floor(state.score)}  ·  Clean Passes: ${state.objectives.cleanPasses}  ·  Synced Beats: ${state.objectives.syncedBeats}`;
+        }
+        setMode("levelComplete");
       }
 
       updateHud();
@@ -1163,6 +1206,16 @@
       ctx.fillStyle = aligned ? "#7ef0cb" : "#ffe3a8";
       ctx.textAlign = "center";
       ctx.fillText(tipText, state.width * 0.5, by + 17);
+
+      // Compact Level 1 objective progress beneath tutorial pill
+      const passDone = state.objectives.cleanPasses >= state.objectives.targetPasses;
+      const beatDone = state.objectives.syncedBeats >= state.objectives.targetBeats;
+      const objText =
+        `${passDone ? "✓" : "○"} Clean Passes: ${Math.min(state.objectives.cleanPasses, state.objectives.targetPasses)}/${state.objectives.targetPasses}` +
+        `    ${beatDone ? "✓" : "○"} Synced Beats: ${Math.min(state.objectives.syncedBeats, state.objectives.targetBeats)}/${state.objectives.targetBeats}`;
+      ctx.font = "600 10px 'Segoe UI', system-ui, sans-serif";
+      ctx.fillStyle = "rgba(212, 238, 228, 0.85)";
+      ctx.fillText(objText, state.width * 0.5, by + 40);
       ctx.restore();
     }
 
@@ -1458,6 +1511,21 @@
   btnResume.addEventListener("click", () => setMode("playing"));
   btnReset.addEventListener("click", resetGame);
   btnQuit.addEventListener("click", () => setMode("title"));
+
+  if (btnNextLevel) {
+    btnNextLevel.addEventListener("click", () => {
+      state.level = 2;
+      state.rhythm.duration = 6.5;
+      setMode("playing");
+      updateHud();
+    });
+  }
+  if (btnReplayLevel) {
+    btnReplayLevel.addEventListener("click", () => {
+      resetGame();
+      setMode("playing");
+    });
+  }
 
   rheostatSlider.addEventListener("input", (e) => {
     state.rheostat = Number(e.target.value);
