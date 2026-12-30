@@ -68,6 +68,10 @@
     rheostatArrays: [],
     barriers: [],
     deadEnds: [],
+    selectedArrayId: null,
+    hoveredArrayId: null,
+    dragState: null, // { id, startY, startLevel, moved }
+    arrayFlash: {}, // { [id]: intensity 0..1 }
     keysHeld: new Set(),
     pointer: { x: 0, y: 0, active: false },
   };
@@ -395,8 +399,34 @@
     const max = RESISTANCE_LEVELS.length;
     arr.level = (arr.level + delta + max) % max;
     arr.resistance = RESISTANCE_LEVELS[arr.level];
+    state.selectedArrayId = arr.id;
+    state.arrayFlash[arr.id] = 1;
     updateRheostatIndicators();
     updateHud();
+  }
+
+  function setRheostatArrayLevel(index, nextLevel) {
+    const arr = state.rheostatArrays[index];
+    if (!arr) return;
+    const clamped = Math.max(0, Math.min(RESISTANCE_LEVELS.length - 1, nextLevel));
+    if (clamped === arr.level) return;
+    arr.level = clamped;
+    arr.resistance = RESISTANCE_LEVELS[clamped];
+    state.selectedArrayId = arr.id;
+    state.arrayFlash[arr.id] = 1;
+    updateRheostatIndicators();
+    updateHud();
+  }
+
+  function hitTestRheostatArray(px, py) {
+    for (const arr of state.rheostatArrays) {
+      const halfW = arr.width * 0.5 + 8;
+      const halfH = arr.height * 0.5 + 8;
+      if (px >= arr.x - halfW && px <= arr.x + halfW && py >= arr.y - halfH && py <= arr.y + halfH) {
+        return arr;
+      }
+    }
+    return null;
   }
 
   function updateRheostatIndicators() {
@@ -408,6 +438,7 @@
       const stateEl = pill.querySelector(".indicator-state");
       if (valEl) valEl.textContent = `${arr.resistance}Ω`;
       if (stateEl) stateEl.textContent = RESISTANCE_LABELS[arr.level];
+      pill.classList.toggle("selected", state.selectedArrayId === id);
     }
   }
 
@@ -510,6 +541,11 @@
       if (p.t >= 1) {
         state.pulses.splice(i, 1);
       }
+    }
+
+    // Decay interaction flash highlights on rheostat banks
+    for (const key of Object.keys(state.arrayFlash)) {
+      state.arrayFlash[key] = Math.max(0, state.arrayFlash[key] - dt * 3.2);
     }
 
     // Advance main conveyor belt & nutrient pods
@@ -889,9 +925,26 @@
     for (const arr of state.rheostatArrays) {
       const x = arr.x - arr.width * 0.5;
       const y = arr.y - arr.height * 0.5;
+      const isHovered = state.hoveredArrayId === arr.id;
+      const isSelected = state.selectedArrayId === arr.id;
+      const flash = state.arrayFlash[arr.id] || 0;
+
+      // Selection / hover outer halo
+      if (isSelected || isHovered || flash > 0.01) {
+        ctx.save();
+        ctx.strokeStyle = isSelected ? "#f5b951" : arr.color.hex;
+        ctx.globalAlpha = Math.min(1, (isSelected ? 0.8 : 0.48) + flash * 0.4);
+        ctx.lineWidth = isSelected ? 2.4 : 1.8;
+        ctx.shadowColor = isSelected ? "#f5b951" : arr.color.hex;
+        ctx.shadowBlur = 12 + flash * 14;
+        ctx.beginPath();
+        ctx.roundRect(x - 5, y - 5, arr.width + 10, arr.height + 10, 11);
+        ctx.stroke();
+        ctx.restore();
+      }
 
       // Body housing
-      ctx.fillStyle = "#0c191c";
+      ctx.fillStyle = isHovered ? "#13262b" : "#0c191c";
       ctx.strokeStyle = arr.color.hex;
       ctx.lineWidth = 1.8;
       ctx.beginPath();
@@ -911,17 +964,24 @@
         ctx.fillStyle = active ? arr.color.hex : "rgba(138, 168, 159, 0.2)";
         if (active) {
           ctx.shadowColor = arr.color.hex;
-          ctx.shadowBlur = 8;
+          ctx.shadowBlur = 8 + flash * 8;
         }
         ctx.fillRect(bx, by, barW, arr.height - 12);
         ctx.shadowBlur = 0;
       }
 
       // Ohm readout + level label above bank
-      ctx.fillStyle = "#dceee8";
+      ctx.fillStyle = isSelected ? "#ffe3a8" : "#dceee8";
       ctx.font = "600 10px 'Segoe UI', system-ui, sans-serif";
       ctx.textAlign = "center";
-      ctx.fillText(`${arr.resistance}Ω · ${RESISTANCE_LABELS[arr.level]}`, arr.x, y - 6);
+      ctx.fillText(`${arr.resistance}Ω · ${RESISTANCE_LABELS[arr.level]}`, arr.x, y - 8);
+
+      // Subtle interaction cue beneath hovered/selected bank
+      if (isHovered || isSelected) {
+        ctx.fillStyle = "rgba(220, 238, 232, 0.72)";
+        ctx.font = "500 9px 'Segoe UI', system-ui, sans-serif";
+        ctx.fillText("DRAG ↑↓ · CLICK", arr.x, y + arr.height + 15);
+      }
     }
   }
 
@@ -1042,29 +1102,59 @@
 
   canvas.addEventListener("pointermove", (e) => {
     const rect = canvas.getBoundingClientRect();
-    state.pointer.x = e.clientX - rect.left;
-    state.pointer.y = e.clientY - rect.top;
+    const px = e.clientX - rect.left;
+    const py = e.clientY - rect.top;
+    state.pointer.x = px;
+    state.pointer.y = py;
     state.pointer.active = true;
+
+    if (state.dragState) {
+      const dy = state.dragState.startY - py;
+      if (Math.abs(dy) > 6) state.dragState.moved = true;
+      const steps = Math.round(dy / 18);
+      setRheostatArrayLevel(state.dragState.id, state.dragState.startLevel + steps);
+      canvas.style.cursor = "ns-resize";
+      return;
+    }
+
+    const hit = hitTestRheostatArray(px, py);
+    state.hoveredArrayId = hit ? hit.id : null;
+    canvas.style.cursor = hit ? "ns-resize" : "crosshair";
   });
 
   canvas.addEventListener("pointerleave", () => {
     state.pointer.active = false;
+    state.hoveredArrayId = null;
+    if (!state.dragState) canvas.style.cursor = "crosshair";
   });
 
-  // Click any hyphae-network rheostat array bank to cycle its resistance
+  // Click to select & cycle, or drag vertically to adjust resistance
   canvas.addEventListener("pointerdown", (e) => {
     const rect = canvas.getBoundingClientRect();
     const px = e.clientX - rect.left;
     const py = e.clientY - rect.top;
+    const hit = hitTestRheostatArray(px, py);
 
-    for (const arr of state.rheostatArrays) {
-      const halfW = arr.width * 0.5 + 4;
-      const halfH = arr.height * 0.5 + 4;
-      if (px >= arr.x - halfW && px <= arr.x + halfW && py >= arr.y - halfH && py <= arr.y + halfH) {
-        cycleRheostatArray(arr.id);
-        break;
-      }
+    if (hit) {
+      state.selectedArrayId = hit.id;
+      state.dragState = {
+        id: hit.id,
+        startY: py,
+        startLevel: hit.level,
+        moved: false,
+      };
+      updateRheostatIndicators();
+    } else {
+      state.selectedArrayId = null;
+      updateRheostatIndicators();
     }
+  });
+
+  window.addEventListener("pointerup", () => {
+    if (state.dragState && !state.dragState.moved) {
+      cycleRheostatArray(state.dragState.id, 1);
+    }
+    state.dragState = null;
   });
 
   // Scroll wheel over any rheostat array bank to vary resistance up/down

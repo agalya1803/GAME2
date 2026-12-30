@@ -135,6 +135,12 @@ body {
   transform: translateY(-1px);
 }
 
+.indicator-pill.selected {
+  border-color: var(--accent-amber);
+  background: rgba(36, 46, 36, 0.95);
+  box-shadow: 0 0 14px rgba(245, 185, 81, 0.35);
+}
+
 .indicator-dot {
   width: 8px;
   height: 8px;
