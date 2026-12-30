@@ -15,10 +15,14 @@
   const hudLevel = document.getElementById("hud-level");
   const hudScore = document.getElementById("hud-score");
   const hudFlow = document.getElementById("hud-flow");
+  const hudResistance = document.getElementById("hud-resistance");
   const hudBalance = document.getElementById("hud-balance");
   const rheostatSlider = document.getElementById("rheostat-slider");
   const rheostatReadout = document.getElementById("rheostat-readout");
   const indicatorPills = Array.from(document.querySelectorAll(".indicator-pill"));
+
+  const RESISTANCE_LEVELS = [15, 35, 55, 75, 95];
+  const RESISTANCE_LABELS = ["MIN", "LOW", "MED", "HIGH", "MAX"];
 
   const btnStart = document.getElementById("btn-start");
   const btnPause = document.getElementById("btn-pause");
@@ -231,16 +235,16 @@
       const ratio = (i + 1) / (arrayCount + 1);
       const x = convX + convWidth * ratio;
       const y = convY - 46;
-      const level = existingLevels[i] ?? (i === 1 ? 2 : 1); // 0=LOW, 1=MED, 2=HIGH
+      const level = existingLevels[i] ?? (i === 1 ? 3 : 2); // 0..4 => 15, 35, 55, 75, 95 Ω
       const color = BARRIER_COLORS[i % BARRIER_COLORS.length];
       return {
         id: i,
         x,
         y,
-        width: 58,
-        height: 26,
+        width: 70,
+        height: 28,
         level,
-        resistance: [25, 50, 85][level],
+        resistance: RESISTANCE_LEVELS[level],
         color,
       };
     });
@@ -376,16 +380,25 @@
     updateRheostatIndicators();
   }
 
-  function cycleRheostatArray(index) {
+  function getEffectiveResistance() {
+    if (!state.rheostatArrays.length) return Math.max(8, state.rheostat);
+    const coilAvg =
+      state.rheostatArrays.reduce((sum, a) => sum + a.resistance, 0) /
+      state.rheostatArrays.length;
+    return Math.max(10, state.rheostat * 0.5 + coilAvg * 0.5);
+  }
+
+  function cycleRheostatArray(index, delta = 1) {
     const arr = state.rheostatArrays[index];
     if (!arr) return;
-    arr.level = (arr.level + 1) % 3;
-    arr.resistance = [25, 50, 85][arr.level];
+    const max = RESISTANCE_LEVELS.length;
+    arr.level = (arr.level + delta + max) % max;
+    arr.resistance = RESISTANCE_LEVELS[arr.level];
     updateRheostatIndicators();
+    updateHud();
   }
 
   function updateRheostatIndicators() {
-    const labels = ["LOW", "MED", "HIGH"];
     for (const pill of indicatorPills) {
       const id = Number(pill.dataset.arrayId);
       const arr = state.rheostatArrays[id];
@@ -393,7 +406,7 @@
       const valEl = pill.querySelector(".indicator-val");
       const stateEl = pill.querySelector(".indicator-state");
       if (valEl) valEl.textContent = `${arr.resistance}Ω`;
-      if (stateEl) stateEl.textContent = labels[arr.level];
+      if (stateEl) stateEl.textContent = RESISTANCE_LABELS[arr.level];
     }
   }
 
@@ -401,6 +414,9 @@
     hudLevel.textContent = String(state.level).padStart(2, "0");
     hudScore.textContent = String(Math.floor(state.score)).padStart(4, "0");
     hudFlow.innerHTML = `${state.totalFlow.toFixed(1)} <small>μA</small>`;
+    if (hudResistance) {
+      hudResistance.innerHTML = `${Math.round(getEffectiveResistance())} <small>Ω</small>`;
+    }
     hudBalance.textContent = `${Math.round(state.balancePct)}%`;
   }
 
@@ -425,10 +441,10 @@
       if (s.x > state.width + 10) s.x = -10;
     }
 
-    // Update bio-electric flow through each receptor using the rheostat value
+    // Update bio-electric flow through each receptor using combined resistance
     let flowSum = 0;
     let balanceSum = 0;
-    const effectiveResistance = Math.max(8, state.rheostat);
+    const effectiveResistance = getEffectiveResistance();
 
     for (let i = 0; i < state.receptors.length; i++) {
       const node = state.receptors[i];
@@ -853,25 +869,29 @@
       ctx.fill();
       ctx.stroke();
 
-      // 3 resistance coil bars inside array
-      for (let i = 0; i < 3; i++) {
+      // 5 adjustable resistance coil bars inside array
+      const coilCount = RESISTANCE_LEVELS.length;
+      const padX = 7;
+      const gap = 3;
+      const barW = (arr.width - padX * 2 - gap * (coilCount - 1)) / coilCount;
+      for (let i = 0; i < coilCount; i++) {
         const active = i <= arr.level;
-        const bx = x + 8 + i * 15;
+        const bx = x + padX + i * (barW + gap);
         const by = y + 6;
         ctx.fillStyle = active ? arr.color.hex : "rgba(138, 168, 159, 0.2)";
         if (active) {
           ctx.shadowColor = arr.color.hex;
           ctx.shadowBlur = 8;
         }
-        ctx.fillRect(bx, by, 10, arr.height - 12);
+        ctx.fillRect(bx, by, barW, arr.height - 12);
         ctx.shadowBlur = 0;
       }
 
-      // Ohm readout label above bank
+      // Ohm readout + level label above bank
       ctx.fillStyle = "#dceee8";
       ctx.font = "600 10px 'Segoe UI', system-ui, sans-serif";
       ctx.textAlign = "center";
-      ctx.fillText(`${arr.resistance}Ω`, arr.x, y - 5);
+      ctx.fillText(`${arr.resistance}Ω · ${RESISTANCE_LABELS[arr.level]}`, arr.x, y - 6);
     }
   }
 
@@ -1017,12 +1037,59 @@
     }
   });
 
-  // Clicking a bottom status bar indicator pill also cycles its rheostat array
+  // Scroll wheel over any rheostat array bank to vary resistance up/down
+  canvas.addEventListener(
+    "wheel",
+    (e) => {
+      const rect = canvas.getBoundingClientRect();
+      const px = e.clientX - rect.left;
+      const py = e.clientY - rect.top;
+
+      for (const arr of state.rheostatArrays) {
+        const halfW = arr.width * 0.5 + 8;
+        const halfH = arr.height * 0.5 + 8;
+        if (px >= arr.x - halfW && px <= arr.x + halfW && py >= arr.y - halfH && py <= arr.y + halfH) {
+          e.preventDefault();
+          cycleRheostatArray(arr.id, e.deltaY < 0 ? 1 : -1);
+          break;
+        }
+      }
+    },
+    { passive: false }
+  );
+
+  // Clicking or scrolling a bottom status bar indicator pill adjusts its coil
   for (const pill of indicatorPills) {
     pill.addEventListener("click", () => {
-      cycleRheostatArray(Number(pill.dataset.arrayId));
+      cycleRheostatArray(Number(pill.dataset.arrayId), 1);
     });
+    pill.addEventListener(
+      "wheel",
+      (e) => {
+        e.preventDefault();
+        cycleRheostatArray(Number(pill.dataset.arrayId), e.deltaY < 0 ? 1 : -1);
+      },
+      { passive: false }
+    );
   }
+
+  // Keyboard shortcuts: 1/2/3 cycle R1/R2/R3, ArrowUp/ArrowDown adjust master rheostat
+  window.addEventListener("keydown", (e) => {
+    if (state.mode !== "playing") return;
+    if (e.key === "1" || e.key === "2" || e.key === "3") {
+      cycleRheostatArray(Number(e.key) - 1, 1);
+    } else if (e.key === "ArrowUp" || e.key === "+") {
+      state.rheostat = Math.min(100, state.rheostat + 5);
+      rheostatSlider.value = String(state.rheostat);
+      rheostatReadout.textContent = `${state.rheostat} Ω`;
+      updateHud();
+    } else if (e.key === "ArrowDown" || e.key === "-") {
+      state.rheostat = Math.max(10, state.rheostat - 5);
+      rheostatSlider.value = String(state.rheostat);
+      rheostatReadout.textContent = `${state.rheostat} Ω`;
+      updateHud();
+    }
+  });
 
   // ---------------------------------------------------------------------------
   // Boot
