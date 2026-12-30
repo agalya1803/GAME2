@@ -1,0 +1,88 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Mycelium Rheostat</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <div id="game-shell">
+    <canvas id="game-canvas" aria-label="Mycelium Rheostat game canvas"></canvas>
+
+    <!-- HUD (visible during gameplay) -->
+    <header id="hud" class="hud hidden" aria-hidden="true">
+      <div class="hud-group">
+        <div class="hud-stat">
+          <span class="hud-label">FLOW</span>
+          <span id="hud-flow" class="hud-value">0.0 <small>μA</small></span>
+        </div>
+        <div class="hud-stat">
+          <span class="hud-label">BALANCE</span>
+          <span id="hud-balance" class="hud-value">0%</span>
+        </div>
+        <div class="hud-stat">
+          <span class="hud-label">CYCLE</span>
+          <span id="hud-cycle" class="hud-value">01</span>
+        </div>
+      </div>
+
+      <div class="hud-controls">
+        <label class="rheostat-control" for="rheostat-slider">
+          <span class="hud-label">RHEOSTAT <strong id="rheostat-readout">50 Ω</strong></span>
+          <input
+            id="rheostat-slider"
+            type="range"
+            min="10"
+            max="100"
+            value="50"
+            step="1"
+          />
+        </label>
+        <button id="btn-pause" class="icon-btn" type="button" title="Pause / Resume">
+          Pause
+        </button>
+        <button id="btn-reset" class="icon-btn" type="button" title="Reset Network">
+          Reset
+        </button>
+      </div>
+    </header>
+
+    <!-- Main Game Screen Overlay (Title / Start) -->
+    <section id="title-screen" class="overlay">
+      <div class="title-card">
+        <p class="eyebrow">BIO-ELECTRIC NETWORK PUZZLE</p>
+        <h1 class="game-title">Mycelium <span>Rheostat</span></h1>
+        <p class="subtitle">
+          Tune the living resistance of the forest floor. Balance bio-electric
+          nutrient flow from the central Spore Core to every receptor node.
+        </p>
+        <div class="title-actions">
+          <button id="btn-start" class="primary-btn" type="button">
+            Begin Cultivation
+          </button>
+        </div>
+        <div class="legend">
+          <span><i class="dot core"></i> Spore Core</span>
+          <span><i class="dot node"></i> Receptor Node</span>
+          <span><i class="dot flow"></i> Active Hyphae</span>
+        </div>
+      </div>
+    </section>
+
+    <!-- Pause Overlay -->
+    <section id="pause-screen" class="overlay hidden" aria-hidden="true">
+      <div class="title-card compact">
+        <p class="eyebrow">PAUSED</p>
+        <h2 class="game-title small">Network Dormant</h2>
+        <div class="title-actions">
+          <button id="btn-resume" class="primary-btn" type="button">Resume</button>
+          <button id="btn-quit" class="secondary-btn" type="button">Main Screen</button>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <script src="game.js"></script>
+</body>
+</html>
