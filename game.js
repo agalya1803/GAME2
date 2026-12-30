@@ -49,6 +49,17 @@
       backHills: [],
       frontHills: [],
     },
+    conveyor: {
+      x: 0,
+      y: 0,
+      width: 0,
+      height: 26,
+      offset: 0,
+      pods: [],
+    },
+    rheostatArrays: [],
+    barriers: [],
+    deadEnds: [],
     pointer: { x: 0, y: 0, active: false },
   };
 
@@ -67,6 +78,7 @@
 
     layoutNetwork();
     buildGrove();
+    buildGameplayObjects();
     if (state.spores.length === 0) {
       seedSpores(60);
     }
@@ -169,6 +181,89 @@
       backHills,
       frontHills,
     };
+  }
+
+  // ---------------------------------------------------------------------------
+  // Main Conveyor, Hyphae Rheostat Arrays, Barriers & Dormant Dead-Ends
+  // ---------------------------------------------------------------------------
+  const BARRIER_COLORS = [
+    { name: "teal", hex: "#4be3b5", rgb: "75, 227, 181" },
+    { name: "amber", hex: "#f5b951", rgb: "245, 185, 81" },
+    { name: "cyan", hex: "#57d6ff", rgb: "87, 214, 255" },
+    { name: "violet", hex: "#9c7dff", rgb: "156, 125, 255" },
+  ];
+
+  function buildGameplayObjects() {
+    const w = state.width;
+    const h = state.height;
+
+    // 1. Main Conveyor System spanning the lower-mid grove
+    const convWidth = Math.min(w * 0.78, 860);
+    const convX = (w - convWidth) * 0.5;
+    const convY = h * 0.72;
+    const convHeight = 28;
+
+    state.conveyor.x = convX;
+    state.conveyor.y = convY;
+    state.conveyor.width = convWidth;
+    state.conveyor.height = convHeight;
+
+    // Seed conveyor nutrient pods if empty
+    if (state.conveyor.pods.length === 0) {
+      for (let i = 0; i < 6; i++) {
+        const col = BARRIER_COLORS[i % BARRIER_COLORS.length];
+        state.conveyor.pods.push({
+          t: i / 6,
+          color: col,
+          radius: 7,
+        });
+      }
+    }
+
+    // 2. Hyphae-Network Rheostat Arrays (3 interactive banks above the conveyor)
+    const arrayCount = 3;
+    const existingLevels = state.rheostatArrays.map((a) => a.level);
+    state.rheostatArrays = Array.from({ length: arrayCount }, (_, i) => {
+      const ratio = (i + 1) / (arrayCount + 1);
+      const x = convX + convWidth * ratio;
+      const y = convY - 46;
+      const level = existingLevels[i] ?? (i === 1 ? 2 : 1); // 0=LOW, 1=MED, 2=HIGH
+      const color = BARRIER_COLORS[i % BARRIER_COLORS.length];
+      return {
+        id: i,
+        x,
+        y,
+        width: 58,
+        height: 26,
+        level,
+        resistance: [25, 50, 85][level],
+        color,
+      };
+    });
+
+    // 3. Color-Coded Barrier Objects seated along the conveyor lanes
+    state.barriers = [0, 1, 2].map((i) => {
+      const ratio = (i + 1) / 4;
+      const x = convX + convWidth * ratio;
+      const color = BARRIER_COLORS[(i + 1) % BARRIER_COLORS.length];
+      return {
+        id: i,
+        x,
+        y: convY + convHeight * 0.5,
+        height: 54,
+        color,
+        active: true,
+        phase: i * 1.4,
+      };
+    });
+
+    // 4. Dormant Spore Dead-End Objects terminating outer side branches
+    state.deadEnds = [
+      { x: convX - 58, y: convY + convHeight * 0.5, radius: 18, anchorX: convX, anchorY: convY + convHeight * 0.5 },
+      { x: convX + convWidth + 58, y: convY + convHeight * 0.5, radius: 18, anchorX: convX + convWidth, anchorY: convY + convHeight * 0.5 },
+      { x: convX + convWidth * 0.16, y: convY - 122, radius: 15, anchorX: state.rheostatArrays[0].x, anchorY: state.rheostatArrays[0].y - 13 },
+      { x: convX + convWidth * 0.84, y: convY - 122, radius: 15, anchorX: state.rheostatArrays[2].x, anchorY: state.rheostatArrays[2].y - 13 },
+    ];
   }
 
   // ---------------------------------------------------------------------------
@@ -338,6 +433,13 @@
       if (p.t >= 1) {
         state.pulses.splice(i, 1);
       }
+    }
+
+    // Advance main conveyor belt & nutrient pods
+    const beltSpeed = Math.max(0.035, 0.16 - (state.rheostat / 100) * 0.1);
+    state.conveyor.offset = (state.conveyor.offset + beltSpeed * state.conveyor.width * dt) % 28;
+    for (const pod of state.conveyor.pods) {
+      pod.t = (pod.t + beltSpeed * dt) % 1;
     }
 
     if (state.mode === "playing") {
@@ -632,11 +734,197 @@
     ctx.fill();
   }
 
+  function drawConveyorSystem() {
+    const c = state.conveyor;
+    if (!c.width) return;
+
+    // Connecting hyphae conduit lines from central core to rheostat arrays
+    ctx.save();
+    for (const arr of state.rheostatArrays) {
+      ctx.beginPath();
+      ctx.moveTo(state.core.x, state.core.y + state.core.radius);
+      ctx.quadraticCurveTo(
+        (state.core.x + arr.x) * 0.5,
+        arr.y - 26,
+        arr.x,
+        arr.y - arr.height * 0.5
+      );
+      ctx.strokeStyle = `rgba(${arr.color.rgb}, 0.28)`;
+      ctx.lineWidth = 2;
+      ctx.stroke();
+
+      // Short drop stem to conveyor
+      ctx.beginPath();
+      ctx.moveTo(arr.x, arr.y + arr.height * 0.5);
+      ctx.lineTo(arr.x, c.y);
+      ctx.strokeStyle = `rgba(${arr.color.rgb}, 0.45)`;
+      ctx.lineWidth = 3;
+      ctx.stroke();
+    }
+    ctx.restore();
+
+    // Conveyor outer casing
+    const r = c.height * 0.5;
+    ctx.save();
+    ctx.fillStyle = "#0b1518";
+    ctx.strokeStyle = "rgba(114, 232, 194, 0.35)";
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.roundRect(c.x, c.y, c.width, c.height, r);
+    ctx.fill();
+    ctx.stroke();
+
+    // Clip animated belt chevrons inside the track
+    ctx.clip();
+    ctx.strokeStyle = "rgba(75, 227, 181, 0.26)";
+    ctx.lineWidth = 2;
+    for (let x = c.x - 28 + c.offset; x < c.x + c.width + 28; x += 28) {
+      ctx.beginPath();
+      ctx.moveTo(x - 6, c.y + 6);
+      ctx.lineTo(x + 4, c.y + c.height * 0.5);
+      ctx.lineTo(x - 6, c.y + c.height - 6);
+      ctx.stroke();
+    }
+    ctx.restore();
+
+    // Moving nutrient pods on the conveyor
+    for (const pod of c.pods) {
+      const px = c.x + 14 + pod.t * (c.width - 28);
+      const py = c.y + c.height * 0.5;
+      ctx.beginPath();
+      ctx.fillStyle = pod.color.hex;
+      ctx.shadowColor = pod.color.hex;
+      ctx.shadowBlur = 10;
+      ctx.arc(px, py, pod.radius, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.shadowBlur = 0;
+
+      ctx.beginPath();
+      ctx.fillStyle = "#071012";
+      ctx.arc(px, py, pod.radius * 0.35, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+
+  function drawRheostatArrays() {
+    for (const arr of state.rheostatArrays) {
+      const x = arr.x - arr.width * 0.5;
+      const y = arr.y - arr.height * 0.5;
+
+      // Body housing
+      ctx.fillStyle = "#0c191c";
+      ctx.strokeStyle = arr.color.hex;
+      ctx.lineWidth = 1.8;
+      ctx.beginPath();
+      ctx.roundRect(x, y, arr.width, arr.height, 8);
+      ctx.fill();
+      ctx.stroke();
+
+      // 3 resistance coil bars inside array
+      for (let i = 0; i < 3; i++) {
+        const active = i <= arr.level;
+        const bx = x + 8 + i * 15;
+        const by = y + 6;
+        ctx.fillStyle = active ? arr.color.hex : "rgba(138, 168, 159, 0.2)";
+        if (active) {
+          ctx.shadowColor = arr.color.hex;
+          ctx.shadowBlur = 8;
+        }
+        ctx.fillRect(bx, by, 10, arr.height - 12);
+        ctx.shadowBlur = 0;
+      }
+
+      // Ohm readout label above bank
+      ctx.fillStyle = "#dceee8";
+      ctx.font = "600 10px 'Segoe UI', system-ui, sans-serif";
+      ctx.textAlign = "center";
+      ctx.fillText(`${arr.resistance}Ω`, arr.x, y - 5);
+    }
+  }
+
+  function drawBarriers() {
+    for (const b of state.barriers) {
+      const pulse = 0.65 + Math.sin(state.time * 3.2 + b.phase) * 0.35;
+      const topY = b.y - b.height * 0.5;
+      const botY = b.y + b.height * 0.5;
+
+      // Energy gate beam
+      ctx.beginPath();
+      ctx.moveTo(b.x, topY);
+      ctx.lineTo(b.x, botY);
+      ctx.strokeStyle = `rgba(${b.color.rgb}, ${(0.45 + 0.35 * pulse).toFixed(3)})`;
+      ctx.lineWidth = 5;
+      ctx.shadowColor = b.color.hex;
+      ctx.shadowBlur = 12;
+      ctx.stroke();
+      ctx.shadowBlur = 0;
+
+      // Crisp inner beam
+      ctx.beginPath();
+      ctx.moveTo(b.x, topY);
+      ctx.lineTo(b.x, botY);
+      ctx.strokeStyle = "#ffffff";
+      ctx.globalAlpha = 0.45 * pulse;
+      ctx.lineWidth = 1.4;
+      ctx.stroke();
+      ctx.globalAlpha = 1;
+
+      // Top & bottom gate pillars
+      for (const py of [topY, botY]) {
+        ctx.beginPath();
+        ctx.fillStyle = "#0a1316";
+        ctx.strokeStyle = b.color.hex;
+        ctx.lineWidth = 2;
+        ctx.arc(b.x, py, 6, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+      }
+    }
+  }
+
+  function drawDeadEnds() {
+    for (const d of state.deadEnds) {
+      // Dormant branch stem
+      ctx.beginPath();
+      ctx.moveTo(d.anchorX, d.anchorY);
+      ctx.lineTo(d.x, d.y);
+      ctx.strokeStyle = "rgba(88, 98, 96, 0.55)";
+      ctx.lineWidth = 4;
+      ctx.setLineDash([5, 5]);
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      // Encrusted dormant spore bulb
+      ctx.beginPath();
+      ctx.fillStyle = "#141a1b";
+      ctx.strokeStyle = "#4b5a59";
+      ctx.lineWidth = 2.5;
+      ctx.arc(d.x, d.y, d.radius, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      // Subtle inner dead-end X / seal mark
+      ctx.strokeStyle = "rgba(180, 125, 92, 0.55)";
+      ctx.lineWidth = 2;
+      const m = d.radius * 0.42;
+      ctx.beginPath();
+      ctx.moveTo(d.x - m, d.y - m);
+      ctx.lineTo(d.x + m, d.y + m);
+      ctx.moveTo(d.x + m, d.y - m);
+      ctx.lineTo(d.x - m, d.y + m);
+      ctx.stroke();
+    }
+  }
+
   function render() {
     drawBackground();
     drawSpores();
     drawEdges();
     drawPulses();
+    drawDeadEnds();
+    drawConveyorSystem();
+    drawRheostatArrays();
+    drawBarriers();
     drawNodes();
   }
 
@@ -678,6 +966,23 @@
 
   canvas.addEventListener("pointerleave", () => {
     state.pointer.active = false;
+  });
+
+  // Click any hyphae-network rheostat array bank to cycle its resistance
+  canvas.addEventListener("pointerdown", (e) => {
+    const rect = canvas.getBoundingClientRect();
+    const px = e.clientX - rect.left;
+    const py = e.clientY - rect.top;
+
+    for (const arr of state.rheostatArrays) {
+      const halfW = arr.width * 0.5 + 4;
+      const halfH = arr.height * 0.5 + 4;
+      if (px >= arr.x - halfW && px <= arr.x + halfW && py >= arr.y - halfH && py <= arr.y + halfH) {
+        arr.level = (arr.level + 1) % 3;
+        arr.resistance = [25, 50, 85][arr.level];
+        break;
+      }
+    }
   });
 
   // ---------------------------------------------------------------------------
