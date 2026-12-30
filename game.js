@@ -8,14 +8,17 @@
   const ctx = canvas.getContext("2d");
 
   const hud = document.getElementById("hud");
+  const statusBar = document.getElementById("status-bar");
   const titleScreen = document.getElementById("title-screen");
   const pauseScreen = document.getElementById("pause-screen");
 
+  const hudLevel = document.getElementById("hud-level");
+  const hudScore = document.getElementById("hud-score");
   const hudFlow = document.getElementById("hud-flow");
   const hudBalance = document.getElementById("hud-balance");
-  const hudCycle = document.getElementById("hud-cycle");
   const rheostatSlider = document.getElementById("rheostat-slider");
   const rheostatReadout = document.getElementById("rheostat-readout");
+  const indicatorPills = Array.from(document.querySelectorAll(".indicator-pill"));
 
   const btnStart = document.getElementById("btn-start");
   const btnPause = document.getElementById("btn-pause");
@@ -33,7 +36,8 @@
     dpr: 1,
     time: 0,
     lastFrame: 0,
-    cycle: 1,
+    level: 1,
+    score: 0,
     rheostat: 50, // Global resistance setting (10 - 100 Ω)
     totalFlow: 0,
     balancePct: 0,
@@ -356,21 +360,48 @@
     const showHud = nextMode !== "title";
     hud.classList.toggle("hidden", !showHud);
     hud.setAttribute("aria-hidden", String(!showHud));
+    statusBar.classList.toggle("hidden", !showHud);
+    statusBar.setAttribute("aria-hidden", String(!showHud));
   }
 
   function resetGame() {
     state.rheostat = 50;
     rheostatSlider.value = "50";
     rheostatReadout.textContent = "50 Ω";
-    state.cycle = 1;
+    state.level = 1;
+    state.score = 0;
     createNetwork();
+    buildGameplayObjects();
     updateHud();
+    updateRheostatIndicators();
+  }
+
+  function cycleRheostatArray(index) {
+    const arr = state.rheostatArrays[index];
+    if (!arr) return;
+    arr.level = (arr.level + 1) % 3;
+    arr.resistance = [25, 50, 85][arr.level];
+    updateRheostatIndicators();
+  }
+
+  function updateRheostatIndicators() {
+    const labels = ["LOW", "MED", "HIGH"];
+    for (const pill of indicatorPills) {
+      const id = Number(pill.dataset.arrayId);
+      const arr = state.rheostatArrays[id];
+      if (!arr) continue;
+      const valEl = pill.querySelector(".indicator-val");
+      const stateEl = pill.querySelector(".indicator-state");
+      if (valEl) valEl.textContent = `${arr.resistance}Ω`;
+      if (stateEl) stateEl.textContent = labels[arr.level];
+    }
   }
 
   function updateHud() {
+    hudLevel.textContent = String(state.level).padStart(2, "0");
+    hudScore.textContent = String(Math.floor(state.score)).padStart(4, "0");
     hudFlow.innerHTML = `${state.totalFlow.toFixed(1)} <small>μA</small>`;
     hudBalance.textContent = `${Math.round(state.balancePct)}%`;
-    hudCycle.textContent = String(state.cycle).padStart(2, "0");
   }
 
   // ---------------------------------------------------------------------------
@@ -443,6 +474,8 @@
     }
 
     if (state.mode === "playing") {
+      // Gently accumulate score proportional to network balance
+      state.score += (state.balancePct / 100) * 12 * dt;
       updateHud();
     }
   }
@@ -978,18 +1011,25 @@
       const halfW = arr.width * 0.5 + 4;
       const halfH = arr.height * 0.5 + 4;
       if (px >= arr.x - halfW && px <= arr.x + halfW && py >= arr.y - halfH && py <= arr.y + halfH) {
-        arr.level = (arr.level + 1) % 3;
-        arr.resistance = [25, 50, 85][arr.level];
+        cycleRheostatArray(arr.id);
         break;
       }
     }
   });
+
+  // Clicking a bottom status bar indicator pill also cycles its rheostat array
+  for (const pill of indicatorPills) {
+    pill.addEventListener("click", () => {
+      cycleRheostatArray(Number(pill.dataset.arrayId));
+    });
+  }
 
   // ---------------------------------------------------------------------------
   // Boot
   // ---------------------------------------------------------------------------
   createNetwork();
   resizeCanvas();
+  updateRheostatIndicators();
   setMode("title");
   requestAnimationFrame(loop);
 })();
