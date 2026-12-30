@@ -116,17 +116,32 @@
       </div>
     </section>
 
-    <!-- Level 1 Completion Screen -->
+    <!-- Winning Screen (Stage Complete) -->
     <section id="level-complete-screen" class="overlay hidden" aria-hidden="true">
       <div class="title-card compact">
-        <p class="eyebrow">OBJECTIVES COMPLETE</p>
-        <h2 class="game-title small">Level <span>01</span> Cleared</h2>
+        <p class="eyebrow">STAGE COMPLETE</p>
+        <h2 id="level-complete-title" class="game-title small">Level <span>01</span> Cleared</h2>
         <p id="level-complete-stats" class="subtitle" style="margin-bottom: 22px;">
           Score: 0 · Clean Passes: 5 · Synced Beats: 3
         </p>
         <div class="title-actions">
-          <button id="btn-next-level" class="primary-btn" type="button">Continue to Level 2</button>
-          <button id="btn-replay-level" class="secondary-btn" type="button">Replay</button>
+          <button id="btn-next-level" class="primary-btn" type="button">Next Level</button>
+          <button id="btn-replay-level" class="secondary-btn" type="button">Play Again</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- Losing Screen (Failed Objectives) -->
+    <section id="game-over-screen" class="overlay hidden" aria-hidden="true">
+      <div class="title-card compact">
+        <p class="eyebrow" style="color: #ff7b7b;">OBJECTIVES FAILED</p>
+        <h2 class="game-title small">Network <span style="color: #ff5c6c;">Overloaded</span></h2>
+        <p id="game-over-stats" class="subtitle" style="margin-bottom: 22px;">
+          Too many barrier collisions disrupted the mycelium flow.
+        </p>
+        <div class="title-actions">
+          <button id="btn-try-again" class="primary-btn" type="button">Play Again</button>
+          <button id="btn-over-quit" class="secondary-btn" type="button">Main Screen</button>
         </div>
       </div>
     </section>

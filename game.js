@@ -12,9 +12,14 @@
   const titleScreen = document.getElementById("title-screen");
   const pauseScreen = document.getElementById("pause-screen");
   const levelCompleteScreen = document.getElementById("level-complete-screen");
+  const levelCompleteTitle = document.getElementById("level-complete-title");
   const levelCompleteStats = document.getElementById("level-complete-stats");
+  const gameOverScreen = document.getElementById("game-over-screen");
+  const gameOverStats = document.getElementById("game-over-stats");
   const btnNextLevel = document.getElementById("btn-next-level");
   const btnReplayLevel = document.getElementById("btn-replay-level");
+  const btnTryAgain = document.getElementById("btn-try-again");
+  const btnOverQuit = document.getElementById("btn-over-quit");
 
   const hudLevel = document.getElementById("hud-level");
   const hudScore = document.getElementById("hud-score");
@@ -99,6 +104,8 @@
       targetPasses: 5,
       syncedBeats: 0,
       targetBeats: 3,
+      collisions: 0,
+      maxCollisions: 5,
       completed: false,
     },
     keysHeld: new Set(),
@@ -410,6 +417,11 @@
       levelCompleteScreen.setAttribute("aria-hidden", String(nextMode !== "levelComplete"));
     }
 
+    if (gameOverScreen) {
+      gameOverScreen.classList.toggle("hidden", nextMode !== "gameOver");
+      gameOverScreen.setAttribute("aria-hidden", String(nextMode !== "gameOver"));
+    }
+
     const showHud = nextMode !== "title";
     hud.classList.toggle("hidden", !showHud);
     hud.setAttribute("aria-hidden", String(!showHud));
@@ -433,6 +445,7 @@
     state.rhythm.feedbackTimer = 0;
     state.objectives.cleanPasses = 0;
     state.objectives.syncedBeats = 0;
+    state.objectives.collisions = 0;
     state.objectives.completed = false;
     createNetwork();
     buildGameplayObjects();
@@ -744,8 +757,17 @@
               state.score = Math.max(0, state.score - 35);
               state.rhythm.streak = 0;
               state.shakeTimer = 0.18;
+              state.objectives.collisions += 1;
               spawnSparks(b.x, py, "#ff5c6c", 12);
               spawnPopup(b.x, py - 34, "-35 COLLISION", "#ff5c6c");
+
+              if (state.objectives.collisions >= state.objectives.maxCollisions) {
+                if (gameOverStats) {
+                  gameOverStats.textContent =
+                    `Level ${String(state.level).padStart(2, "0")} failed after ${state.objectives.collisions} barrier collisions. Final Score: ${Math.floor(state.score)}.`;
+                }
+                setMode("gameOver");
+              }
             }
           }
         }
@@ -816,14 +838,16 @@
         rh.phaseIndex = (rh.phaseIndex + 1) % RHYTHM_PHASES.length;
       }
 
-      // Check Level 1 completion objectives
+      // Check stage completion objectives (works for Level 1, Level 2, etc.)
       if (
-        state.level === 1 &&
         !state.objectives.completed &&
         state.objectives.cleanPasses >= state.objectives.targetPasses &&
         state.objectives.syncedBeats >= state.objectives.targetBeats
       ) {
         state.objectives.completed = true;
+        if (levelCompleteTitle) {
+          levelCompleteTitle.innerHTML = `Level <span>${String(state.level).padStart(2, "0")}</span> Cleared`;
+        }
         if (levelCompleteStats) {
           levelCompleteStats.textContent =
             `Score: ${Math.floor(state.score)}  ·  Clean Passes: ${state.objectives.cleanPasses}  ·  Synced Beats: ${state.objectives.syncedBeats}`;
@@ -1587,8 +1611,12 @@
 
   if (btnNextLevel) {
     btnNextLevel.addEventListener("click", () => {
-      state.level = 2;
-      state.rhythm.duration = 6.5;
+      state.level += 1;
+      state.objectives.cleanPasses = 0;
+      state.objectives.syncedBeats = 0;
+      state.objectives.collisions = 0;
+      state.objectives.completed = false;
+      state.rhythm.duration = Math.max(4.5, 8.0 - (state.level - 1) * 0.55);
       setMode("playing");
       updateHud();
     });
@@ -1597,6 +1625,18 @@
     btnReplayLevel.addEventListener("click", () => {
       resetGame();
       setMode("playing");
+    });
+  }
+  if (btnTryAgain) {
+    btnTryAgain.addEventListener("click", () => {
+      resetGame();
+      setMode("playing");
+    });
+  }
+  if (btnOverQuit) {
+    btnOverQuit.addEventListener("click", () => {
+      resetGame();
+      setMode("title");
     });
   }
 
