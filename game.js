@@ -219,10 +219,9 @@
   // Main Conveyor, Hyphae Rheostat Arrays, Barriers & Dormant Dead-Ends
   // ---------------------------------------------------------------------------
   const BARRIER_COLORS = [
-    { name: "teal", hex: "#4be3b5", rgb: "75, 227, 181" },
-    { name: "amber", hex: "#f5b951", rgb: "245, 185, 81" },
-    { name: "cyan", hex: "#57d6ff", rgb: "87, 214, 255" },
-    { name: "violet", hex: "#9c7dff", rgb: "156, 125, 255" },
+    { name: "red", label: "RED", hex: "#ff5c6c", rgb: "255, 92, 108" },
+    { name: "amber", label: "AMBER", hex: "#f5b951", rgb: "245, 185, 81" },
+    { name: "cyan", label: "CYAN", hex: "#57d6ff", rgb: "87, 214, 255" },
   ];
 
   function buildGameplayObjects() {
@@ -273,17 +272,18 @@
       };
     });
 
-    // 3. Color-Coded Barrier Objects seated along the conveyor lanes
+    // 3. Color-Coded Barrier Objects (RED, AMBER, CYAN) seated along the conveyor
     state.barriers = [0, 1, 2].map((i) => {
       const ratio = (i + 1) / 4;
       const x = convX + convWidth * ratio;
-      const color = BARRIER_COLORS[(i + 1) % BARRIER_COLORS.length];
+      const phaseIndex = i % BARRIER_COLORS.length;
       return {
         id: i,
         x,
         y: convY + convHeight * 0.5,
-        height: 54,
-        color,
+        height: 58,
+        phaseIndex,
+        color: BARRIER_COLORS[phaseIndex],
         active: true,
         phase: i * 1.4,
       };
@@ -582,8 +582,24 @@
     state.conveyor.speedRatio = speedRatio;
     state.conveyor.speedValue = 2.5 + speedRatio * 18.5;
     state.conveyor.offset = (state.conveyor.offset + beltSpeed * state.conveyor.width * dt) % 28;
+
+    // Sync barrier color phases automatically with the rhythm cycle
+    for (const b of state.barriers) {
+      b.phaseIndex = (state.rhythm.phaseIndex + b.id) % BARRIER_COLORS.length;
+      b.color = BARRIER_COLORS[b.phaseIndex];
+    }
+
     for (const pod of state.conveyor.pods) {
-      pod.t = (pod.t + beltSpeed * dt) % 1;
+      const px = state.conveyor.x + 14 + pod.t * (state.conveyor.width - 28);
+      let speedFactor = 1;
+      for (const b of state.barriers) {
+        const dist = b.x - px;
+        if (dist > 0 && dist < 24 && pod.color.name !== b.color.name) {
+          speedFactor = 0.55; // Brief slow-down when hitting a mismatched barrier phase
+          break;
+        }
+      }
+      pod.t = (pod.t + beltSpeed * speedFactor * dt) % 1;
     }
 
     // Advance rhythm-based phase system during gameplay
@@ -1182,6 +1198,12 @@
         ctx.fill();
         ctx.stroke();
       }
+
+      // Clear barrier phase label above top pillar
+      ctx.fillStyle = b.color.hex;
+      ctx.font = "700 9px 'Segoe UI', system-ui, sans-serif";
+      ctx.textAlign = "center";
+      ctx.fillText(b.color.label, b.x, topY - 10);
     }
   }
 
