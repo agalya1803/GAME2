@@ -80,7 +80,7 @@
     rhythm: {
       phaseIndex: 0,
       timer: 0,
-      duration: 6.5, // seconds per rhythm phase
+      duration: 8.0, // beginner-friendly Level 1 tempo (speeds up on higher levels)
       beatPulse: 0, // 0..1 decay on phase shift
       streak: 0,
       syncedBeats: 0,
@@ -407,6 +407,7 @@
     state.score = 0;
     state.rhythm.phaseIndex = 0;
     state.rhythm.timer = 0;
+    state.rhythm.duration = 8.0;
     state.rhythm.beatPulse = 0;
     state.rhythm.streak = 0;
     state.rhythm.syncedBeats = 0;
@@ -744,7 +745,7 @@
         // Level up every 3 synced beats
         if (rh.syncedBeats > 0 && rh.syncedBeats % 3 === 0) {
           state.level += 1;
-          rh.duration = Math.max(4.2, 6.5 - (state.level - 1) * 0.35);
+          rh.duration = Math.max(4.5, 8.0 - (state.level - 1) * 0.55);
         }
 
         // Advance to next rhythm phase
@@ -1136,6 +1137,34 @@
       c.x + c.width - 10,
       c.y + c.height + 16
     );
+
+    // Level 1 beginner tutorial banner above the rheostat arrays
+    if (state.mode === "playing" && state.level === 1) {
+      const phase = RHYTHM_PHASES[state.rhythm.phaseIndex];
+      const eff = getEffectiveResistance();
+      const aligned = Math.abs(eff - phase.target) <= 12;
+      const tipText = aligned
+        ? `LEVEL 1 TUTORIAL  ·  ALIGNED! Hold near ${phase.target}Ω for bonus points`
+        : `LEVEL 1 TUTORIAL  ·  Use ↑/↓ keys or click/drag R1–R3 to match ${phase.target}Ω`;
+
+      ctx.save();
+      ctx.font = "600 11px 'Segoe UI', system-ui, sans-serif";
+      const tw = ctx.measureText(tipText).width;
+      const bx = state.width * 0.5 - tw * 0.5 - 14;
+      const by = Math.max(82, c.y - 122);
+      ctx.fillStyle = aligned ? "rgba(16, 42, 34, 0.86)" : "rgba(10, 20, 24, 0.84)";
+      ctx.strokeStyle = aligned ? "rgba(75, 227, 181, 0.65)" : "rgba(245, 185, 81, 0.45)";
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      ctx.roundRect(bx, by, tw + 28, 26, 999);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.fillStyle = aligned ? "#7ef0cb" : "#ffe3a8";
+      ctx.textAlign = "center";
+      ctx.fillText(tipText, state.width * 0.5, by + 17);
+      ctx.restore();
+    }
 
     // Rhythm phase bar & timing cue on the left side beneath the conveyor
     if (state.mode === "playing") {
