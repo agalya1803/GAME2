@@ -68,6 +68,7 @@
     rheostatArrays: [],
     barriers: [],
     deadEnds: [],
+    keysHeld: new Set(),
     pointer: { x: 0, y: 0, active: false },
   };
 
@@ -427,6 +428,35 @@
     if (state.mode === "paused") return;
 
     state.time += dt;
+
+    // Smooth continuous keyboard adjustment for master rheostat
+    if (state.mode === "playing" && state.keysHeld.size > 0) {
+      const inc =
+        state.keysHeld.has("ArrowUp") ||
+        state.keysHeld.has("ArrowRight") ||
+        state.keysHeld.has("w") ||
+        state.keysHeld.has("W") ||
+        state.keysHeld.has("+") ||
+        state.keysHeld.has("=");
+      const dec =
+        state.keysHeld.has("ArrowDown") ||
+        state.keysHeld.has("ArrowLeft") ||
+        state.keysHeld.has("s") ||
+        state.keysHeld.has("S") ||
+        state.keysHeld.has("-") ||
+        state.keysHeld.has("_");
+      const speed = state.keysHeld.has("Shift") ? 72 : 38; // Ω per second
+
+      if (inc && !dec) {
+        state.rheostat = Math.min(100, state.rheostat + speed * dt);
+        rheostatSlider.value = String(Math.round(state.rheostat));
+        rheostatReadout.textContent = `${Math.round(state.rheostat)} Ω`;
+      } else if (dec && !inc) {
+        state.rheostat = Math.max(10, state.rheostat - speed * dt);
+        rheostatSlider.value = String(Math.round(state.rheostat));
+        rheostatReadout.textContent = `${Math.round(state.rheostat)} Ω`;
+      }
+    }
 
     // Drift ambient spores
     for (const s of state.spores) {
@@ -1073,22 +1103,51 @@
     );
   }
 
-  // Keyboard shortcuts: 1/2/3 cycle R1/R2/R3, ArrowUp/ArrowDown adjust master rheostat
+  // Smooth keyboard controls:
+  // ArrowUp/ArrowRight/W/+ increase resistance, ArrowDown/ArrowLeft/S/- decrease
+  // Hold Shift for faster ramping; 1/2/3 cycle R1/R2/R3 coil banks; Space pauses
+  const CONTROL_KEYS = new Set([
+    "ArrowUp",
+    "ArrowDown",
+    "ArrowLeft",
+    "ArrowRight",
+    "w",
+    "W",
+    "s",
+    "S",
+    "+",
+    "=",
+    "-",
+    "_",
+    "Shift",
+  ]);
+
   window.addEventListener("keydown", (e) => {
-    if (state.mode !== "playing") return;
-    if (e.key === "1" || e.key === "2" || e.key === "3") {
-      cycleRheostatArray(Number(e.key) - 1, 1);
-    } else if (e.key === "ArrowUp" || e.key === "+") {
-      state.rheostat = Math.min(100, state.rheostat + 5);
-      rheostatSlider.value = String(state.rheostat);
-      rheostatReadout.textContent = `${state.rheostat} Ω`;
-      updateHud();
-    } else if (e.key === "ArrowDown" || e.key === "-") {
-      state.rheostat = Math.max(10, state.rheostat - 5);
-      rheostatSlider.value = String(state.rheostat);
-      rheostatReadout.textContent = `${state.rheostat} Ω`;
-      updateHud();
+    if (e.key === " " && state.mode !== "title") {
+      e.preventDefault();
+      setMode(state.mode === "playing" ? "paused" : "playing");
+      return;
     }
+
+    if (state.mode !== "playing") return;
+
+    if (e.key === "1" || e.key === "2" || e.key === "3") {
+      if (!e.repeat) cycleRheostatArray(Number(e.key) - 1, 1);
+      return;
+    }
+
+    if (CONTROL_KEYS.has(e.key)) {
+      if (e.key.startsWith("Arrow")) e.preventDefault();
+      state.keysHeld.add(e.key);
+    }
+  });
+
+  window.addEventListener("keyup", (e) => {
+    state.keysHeld.delete(e.key);
+  });
+
+  window.addEventListener("blur", () => {
+    state.keysHeld.clear();
   });
 
   // ---------------------------------------------------------------------------
