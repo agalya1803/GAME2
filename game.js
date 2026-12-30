@@ -61,8 +61,10 @@
       x: 0,
       y: 0,
       width: 0,
-      height: 26,
+      height: 28,
       offset: 0,
+      speedRatio: 0.5, // 0..1 normalized belt speed
+      speedValue: 8.0, // display cm/s
       pods: [],
     },
     rheostatArrays: [],
@@ -548,8 +550,13 @@
       state.arrayFlash[key] = Math.max(0, state.arrayFlash[key] - dt * 3.2);
     }
 
-    // Advance main conveyor belt & nutrient pods
-    const beltSpeed = Math.max(0.035, 0.16 - (state.rheostat / 100) * 0.1);
+    // Advance main conveyor belt & nutrient pods driven by combined resistance
+    // Lower effective resistance => higher belt speed; higher resistance => slower speed
+    const normRes = Math.max(0, Math.min(1, (effectiveResistance - 12) / 88));
+    const speedRatio = 1 - normRes;
+    const beltSpeed = 0.03 + speedRatio * 0.22; // fraction of belt width per second
+    state.conveyor.speedRatio = speedRatio;
+    state.conveyor.speedValue = 2.5 + speedRatio * 18.5;
     state.conveyor.offset = (state.conveyor.offset + beltSpeed * state.conveyor.width * dt) % 28;
     for (const pod of state.conveyor.pods) {
       pod.t = (pod.t + beltSpeed * dt) % 1;
@@ -880,9 +887,10 @@
 
     // Conveyor outer casing
     const r = c.height * 0.5;
+    const glowAlpha = 0.28 + c.speedRatio * 0.35;
     ctx.save();
     ctx.fillStyle = "#0b1518";
-    ctx.strokeStyle = "rgba(114, 232, 194, 0.35)";
+    ctx.strokeStyle = `rgba(114, 232, 194, ${glowAlpha.toFixed(3)})`;
     ctx.lineWidth = 2;
     ctx.beginPath();
     ctx.roundRect(c.x, c.y, c.width, c.height, r);
@@ -891,7 +899,7 @@
 
     // Clip animated belt chevrons inside the track
     ctx.clip();
-    ctx.strokeStyle = "rgba(75, 227, 181, 0.26)";
+    ctx.strokeStyle = `rgba(75, 227, 181, ${(0.22 + c.speedRatio * 0.38).toFixed(3)})`;
     ctx.lineWidth = 2;
     for (let x = c.x - 28 + c.offset; x < c.x + c.width + 28; x += 28) {
       ctx.beginPath();
@@ -902,10 +910,23 @@
     }
     ctx.restore();
 
-    // Moving nutrient pods on the conveyor
+    // Moving nutrient pods on the conveyor with subtle motion trails
+    const trailLen = 10 + c.speedRatio * 24;
     for (const pod of c.pods) {
       const px = c.x + 14 + pod.t * (c.width - 28);
       const py = c.y + c.height * 0.5;
+
+      const trail = ctx.createLinearGradient(px - trailLen, py, px, py);
+      trail.addColorStop(0, `rgba(${pod.color.rgb}, 0)`);
+      trail.addColorStop(1, `rgba(${pod.color.rgb}, ${(0.25 + c.speedRatio * 0.4).toFixed(3)})`);
+      ctx.strokeStyle = trail;
+      ctx.lineWidth = pod.radius * 1.1;
+      ctx.lineCap = "round";
+      ctx.beginPath();
+      ctx.moveTo(Math.max(c.x + 8, px - trailLen), py);
+      ctx.lineTo(px, py);
+      ctx.stroke();
+
       ctx.beginPath();
       ctx.fillStyle = pod.color.hex;
       ctx.shadowColor = pod.color.hex;
@@ -919,6 +940,16 @@
       ctx.arc(px, py, pod.radius * 0.35, 0, Math.PI * 2);
       ctx.fill();
     }
+
+    // Live conveyor speed readout beneath the belt
+    ctx.fillStyle = "rgba(182, 224, 212, 0.85)";
+    ctx.font = "600 10px 'Segoe UI', system-ui, sans-serif";
+    ctx.textAlign = "right";
+    ctx.fillText(
+      `BELT SPEED  ${c.speedValue.toFixed(1)} cm/s`,
+      c.x + c.width - 10,
+      c.y + c.height + 16
+    );
   }
 
   function drawRheostatArrays() {
