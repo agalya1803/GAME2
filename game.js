@@ -20,6 +20,8 @@
   const hudScore = document.getElementById("hud-score");
   const hudFlow = document.getElementById("hud-flow");
   const hudResistance = document.getElementById("hud-resistance");
+  const hudRhythm = document.getElementById("hud-rhythm");
+  const hudWarning = document.getElementById("hud-warning");
   const hudBalance = document.getElementById("hud-balance");
   const rheostatSlider = document.getElementById("rheostat-slider");
   const rheostatReadout = document.getElementById("rheostat-readout");
@@ -502,7 +504,20 @@
     if (hudResistance) {
       hudResistance.innerHTML = `${Math.round(getEffectiveResistance())} <small>Ω</small>`;
     }
-    hudBalance.textContent = `${Math.round(state.balancePct)}%`;
+    if (hudRhythm) {
+      const phase = RHYTHM_PHASES[state.rhythm.phaseIndex];
+      const streak = state.rhythm.streak > 0 ? ` ${state.rhythm.streak}x` : "";
+      hudRhythm.innerHTML = `${phase.name} <small>${phase.target}Ω${streak}</small>`;
+      hudRhythm.style.color = phase.color;
+    }
+    if (hudWarning) {
+      const anyDanger = state.shakeTimer > 0 || state.deadEnds.some((d) => d.warned);
+      hudWarning.classList.toggle("hidden", !anyDanger);
+      hudWarning.textContent = state.shakeTimer > 0 ? "! COLLISION" : "! HAZARD";
+    }
+    if (hudBalance) {
+      hudBalance.textContent = `${Math.round(state.balancePct)}%`;
+    }
   }
 
   function spawnSparks(x, y, colorHex, count = 8) {
