@@ -70,6 +70,9 @@
     rheostatArrays: [],
     barriers: [],
     deadEnds: [],
+    sparks: [],
+    popups: [], // floating collision / pass feedback texts
+    shakeTimer: 0,
     selectedArrayId: null,
     hoveredArrayId: null,
     dragState: null, // { id, startY, startLevel, moved }
@@ -247,6 +250,7 @@
           t: i / 6,
           color: col,
           radius: 7,
+          lastBarrierId: -1,
         });
       }
     }
@@ -478,6 +482,33 @@
     hudBalance.textContent = `${Math.round(state.balancePct)}%`;
   }
 
+  function spawnSparks(x, y, colorHex, count = 8) {
+    for (let i = 0; i < count; i++) {
+      const ang = (Math.PI * 2 * i) / count + Math.random() * 0.4;
+      const spd = 45 + Math.random() * 75;
+      state.sparks.push({
+        x,
+        y,
+        vx: Math.cos(ang) * spd,
+        vy: Math.sin(ang) * spd,
+        life: 0.45 + Math.random() * 0.2,
+        maxLife: 0.65,
+        color: colorHex,
+      });
+    }
+  }
+
+  function spawnPopup(x, y, text, color) {
+    state.popups.push({
+      x,
+      y,
+      text,
+      color,
+      life: 0.9,
+      maxLife: 0.9,
+    });
+  }
+
   // ---------------------------------------------------------------------------
   // Simulation Update
   // ---------------------------------------------------------------------------
@@ -589,16 +620,62 @@
       b.color = BARRIER_COLORS[b.phaseIndex];
     }
 
+    // Advance collision sparks & floating popups
+    if (state.shakeTimer > 0) {
+      state.shakeTimer = Math.max(0, state.shakeTimer - dt);
+    }
+    for (let i = state.sparks.length - 1; i >= 0; i--) {
+      const s = state.sparks[i];
+      s.x += s.vx * dt;
+      s.y += s.vy * dt;
+      s.vx *= 0.92;
+      s.vy *= 0.92;
+      s.life -= dt;
+      if (s.life <= 0) state.sparks.splice(i, 1);
+    }
+    for (let i = state.popups.length - 1; i >= 0; i--) {
+      const p = state.popups[i];
+      p.y -= 28 * dt;
+      p.life -= dt;
+      if (p.life <= 0) state.popups.splice(i, 1);
+    }
+
     for (const pod of state.conveyor.pods) {
       const px = state.conveyor.x + 14 + pod.t * (state.conveyor.width - 28);
+      const py = state.conveyor.y + state.conveyor.height * 0.5;
       let speedFactor = 1;
+      let nearAny = false;
+
       for (const b of state.barriers) {
         const dist = b.x - px;
         if (dist > 0 && dist < 24 && pod.color.name !== b.color.name) {
-          speedFactor = 0.55; // Brief slow-down when hitting a mismatched barrier phase
-          break;
+          speedFactor = 0.55; // Brief slow-down when approaching a mismatched gate
+        }
+
+        // Collision check when pod crosses barrier plane
+        if (Math.abs(px - b.x) < pod.radius + 5) {
+          nearAny = true;
+          if (state.mode === "playing" && pod.lastBarrierId !== b.id) {
+            pod.lastBarrierId = b.id;
+            if (pod.color.name === b.color.name) {
+              state.score += 20;
+              spawnSparks(b.x, py, b.color.hex, 7);
+              spawnPopup(b.x, py - 34, "+20 PASS", b.color.hex);
+            } else {
+              state.score = Math.max(0, state.score - 35);
+              state.rhythm.streak = 0;
+              state.shakeTimer = 0.18;
+              spawnSparks(b.x, py, "#ff5c6c", 12);
+              spawnPopup(b.x, py - 34, "-35 COLLISION", "#ff5c6c");
+            }
+          }
         }
       }
+
+      if (!nearAny) {
+        pod.lastBarrierId = -1;
+      }
+
       pod.t = (pod.t + beltSpeed * speedFactor * dt) % 1;
     }
 
@@ -1241,7 +1318,40 @@
     }
   }
 
+  function drawCollisionEffects() {
+    for (const s of state.sparks) {
+      const a = Math.max(0, s.life / s.maxLife);
+      ctx.save();
+      ctx.globalAlpha = a;
+      ctx.fillStyle = s.color;
+      ctx.shadowColor = s.color;
+      ctx.shadowBlur = 8;
+      ctx.beginPath();
+      ctx.arc(s.x, s.y, 2.5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+
+    for (const p of state.popups) {
+      const a = Math.max(0, p.life / p.maxLife);
+      ctx.save();
+      ctx.globalAlpha = a;
+      ctx.textAlign = "center";
+      ctx.font = "700 11px 'Segoe UI', system-ui, sans-serif";
+      ctx.fillStyle = p.color;
+      ctx.shadowColor = p.color;
+      ctx.shadowBlur = 8;
+      ctx.fillText(p.text, p.x, p.y);
+      ctx.restore();
+    }
+  }
+
   function render() {
+    ctx.save();
+    if (state.shakeTimer > 0) {
+      const mag = (state.shakeTimer / 0.18) * 4;
+      ctx.translate((Math.random() - 0.5) * mag * 2, (Math.random() - 0.5) * mag * 2);
+    }
     drawBackground();
     drawSpores();
     drawEdges();
@@ -1250,7 +1360,9 @@
     drawConveyorSystem();
     drawRheostatArrays();
     drawBarriers();
+    drawCollisionEffects();
     drawNodes();
+    ctx.restore();
   }
 
   // ---------------------------------------------------------------------------
