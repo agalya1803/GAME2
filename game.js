@@ -306,13 +306,13 @@
 
     // 4. Dormant Spore Dead-End Obstacles (branch terminals + conveyor pathway hazards)
     state.deadEnds = [
-      { id: 0, x: convX - 58, y: convY + convHeight * 0.5, radius: 18, anchorX: convX, anchorY: convY + convHeight * 0.5, dangerRadius: 34, warned: false, onPath: false },
-      { id: 1, x: convX + convWidth + 58, y: convY + convHeight * 0.5, radius: 18, anchorX: convX + convWidth, anchorY: convY + convHeight * 0.5, dangerRadius: 34, warned: false, onPath: false },
-      { id: 2, x: convX + convWidth * 0.16, y: convY - 122, radius: 15, anchorX: state.rheostatArrays[0].x, anchorY: state.rheostatArrays[0].y - 13, dangerRadius: 30, warned: false, onPath: false },
-      { id: 3, x: convX + convWidth * 0.84, y: convY - 122, radius: 15, anchorX: state.rheostatArrays[2].x, anchorY: state.rheostatArrays[2].y - 13, dangerRadius: 30, warned: false, onPath: false },
-      // Pathway hazard dead-ends positioned along the conveyor track
-      { id: 4, x: convX + convWidth * 0.37, y: convY + convHeight + 18, radius: 13, anchorX: convX + convWidth * 0.37, anchorY: convY + convHeight, dangerRadius: 32, warned: false, onPath: true },
-      { id: 5, x: convX + convWidth * 0.63, y: convY + convHeight + 18, radius: 13, anchorX: convX + convWidth * 0.63, anchorY: convY + convHeight, dangerRadius: 32, warned: false, onPath: true },
+      { id: 0, baseX: convX - 58, baseY: convY + convHeight * 0.5, x: convX - 58, y: convY + convHeight * 0.5, radius: 18, anchorX: convX, anchorY: convY + convHeight * 0.5, dangerRadius: 34, warned: false, onPath: false, pattern: "vertical", amp: 24, speed: 1.1, phase: 0 },
+      { id: 1, baseX: convX + convWidth + 58, baseY: convY + convHeight * 0.5, x: convX + convWidth + 58, y: convY + convHeight * 0.5, radius: 18, anchorX: convX + convWidth, anchorY: convY + convHeight * 0.5, dangerRadius: 34, warned: false, onPath: false, pattern: "vertical", amp: 24, speed: 1.1, phase: Math.PI },
+      { id: 2, baseX: convX + convWidth * 0.16, baseY: convY - 122, x: convX + convWidth * 0.16, y: convY - 122, radius: 15, anchorX: state.rheostatArrays[0].x, anchorY: state.rheostatArrays[0].y - 13, dangerRadius: 30, warned: false, onPath: false, pattern: "orbit", amp: 14, speed: 0.9, phase: 0.6 },
+      { id: 3, baseX: convX + convWidth * 0.84, baseY: convY - 122, x: convX + convWidth * 0.84, y: convY - 122, radius: 15, anchorX: state.rheostatArrays[2].x, anchorY: state.rheostatArrays[2].y - 13, dangerRadius: 30, warned: false, onPath: false, pattern: "orbit", amp: 14, speed: 0.9, phase: 2.2 },
+      // Pathway hazard dead-ends patrolling smoothly along the conveyor track
+      { id: 4, baseX: convX + convWidth * 0.37, baseY: convY + convHeight + 18, x: convX + convWidth * 0.37, y: convY + convHeight + 18, radius: 13, anchorX: convX + convWidth * 0.37, anchorY: convY + convHeight, dangerRadius: 32, warned: false, onPath: true, pattern: "horizontal", amp: 46, speed: 1.0, phase: 0 },
+      { id: 5, baseX: convX + convWidth * 0.63, baseY: convY + convHeight + 18, x: convX + convWidth * 0.63, y: convY + convHeight + 18, radius: 13, anchorX: convX + convWidth * 0.63, anchorY: convY + convHeight, dangerRadius: 32, warned: false, onPath: true, pattern: "horizontal", amp: 46, speed: 1.0, phase: Math.PI },
     ];
   }
 
@@ -671,8 +671,21 @@
       if (p.life <= 0) state.popups.splice(i, 1);
     }
 
-    // Check pointer proximity to dormant spore dead-end obstacles
+    // Update moving dormant spore dead-end obstacles with predictable patterns
+    const moveScale = state.level >= 2 ? 1 + (state.level - 2) * 0.18 : 0.45;
     for (const d of state.deadEnds) {
+      const t = state.time * d.speed * moveScale + d.phase;
+      if (d.pattern === "horizontal") {
+        d.x = d.baseX + Math.sin(t) * d.amp;
+        d.y = d.baseY;
+      } else if (d.pattern === "vertical") {
+        d.x = d.baseX;
+        d.y = d.baseY + Math.sin(t) * d.amp;
+      } else if (d.pattern === "orbit") {
+        d.x = d.baseX + Math.cos(t) * d.amp;
+        d.y = d.baseY + Math.sin(t) * (d.amp * 0.65);
+      }
+
       if (state.pointer.active) {
         const dist = Math.hypot(state.pointer.x - d.x, state.pointer.y - d.y);
         d.warned = dist <= d.dangerRadius;
@@ -1416,6 +1429,24 @@
   function drawDeadEnds() {
     for (const d of state.deadEnds) {
       const pulse = 0.6 + Math.sin(state.time * 4.5 + d.id) * 0.4;
+
+      // Predictable guide track showing the obstacle's exact movement path
+      ctx.save();
+      ctx.strokeStyle = "rgba(138, 168, 159, 0.22)";
+      ctx.lineWidth = 1.2;
+      ctx.setLineDash([3, 4]);
+      ctx.beginPath();
+      if (d.pattern === "horizontal") {
+        ctx.moveTo(d.baseX - d.amp, d.baseY);
+        ctx.lineTo(d.baseX + d.amp, d.baseY);
+      } else if (d.pattern === "vertical") {
+        ctx.moveTo(d.baseX, d.baseY - d.amp);
+        ctx.lineTo(d.baseX, d.baseY + d.amp);
+      } else if (d.pattern === "orbit") {
+        ctx.ellipse(d.baseX, d.baseY, d.amp, d.amp * 0.65, 0, 0, Math.PI * 2);
+      }
+      ctx.stroke();
+      ctx.restore();
 
       // Dormant branch stem
       ctx.beginPath();
