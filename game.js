@@ -632,14 +632,22 @@
     // Lower effective resistance => higher belt speed; higher resistance => slower speed
     const normRes = Math.max(0, Math.min(1, (effectiveResistance - 12) / 88));
     const speedRatio = 1 - normRes;
-    const beltSpeed = 0.03 + speedRatio * 0.22; // fraction of belt width per second
-    state.conveyor.speedRatio = speedRatio;
-    state.conveyor.speedValue = 2.5 + speedRatio * 18.5;
+    // Level 2+ introduces subtle sinusoidal conveyor surge modulation for extra challenge
+    const surgeWave = state.level >= 2 ? 1 + Math.sin(state.time * (1.2 + state.level * 0.25)) * 0.22 : 1;
+    const baseMultiplier = state.level >= 2 ? 1.18 : 1.0;
+    const beltSpeed = (0.03 + speedRatio * 0.22) * baseMultiplier * surgeWave;
+    state.conveyor.speedRatio = Math.min(1, speedRatio * baseMultiplier);
+    state.conveyor.speedValue = (2.5 + speedRatio * 18.5) * baseMultiplier * surgeWave;
     state.conveyor.offset = (state.conveyor.offset + beltSpeed * state.conveyor.width * dt) % 28;
 
-    // Sync barrier color phases automatically with the rhythm cycle
+    // Barrier color cycling: synced with rhythm on Level 1, faster independent cycle on Level 2+
+    const barrierCycleSpeed = state.level >= 2 ? Math.max(1.8, 3.4 - (state.level - 2) * 0.35) : 0;
     for (const b of state.barriers) {
-      b.phaseIndex = (state.rhythm.phaseIndex + b.id) % BARRIER_COLORS.length;
+      if (state.level >= 2) {
+        b.phaseIndex = (Math.floor(state.time / barrierCycleSpeed) + b.id) % BARRIER_COLORS.length;
+      } else {
+        b.phaseIndex = (state.rhythm.phaseIndex + b.id) % BARRIER_COLORS.length;
+      }
       b.color = BARRIER_COLORS[b.phaseIndex];
     }
 
@@ -1216,6 +1224,25 @@
       ctx.font = "600 10px 'Segoe UI', system-ui, sans-serif";
       ctx.fillStyle = "rgba(212, 238, 228, 0.85)";
       ctx.fillText(objText, state.width * 0.5, by + 40);
+      ctx.restore();
+    } else if (state.mode === "playing" && state.level >= 2) {
+      const badgeText = `LEVEL ${String(state.level).padStart(2, "0")}  ·  FAST BARRIER CYCLE  ·  SURGE BELT`;
+      ctx.save();
+      ctx.font = "700 10px 'Segoe UI', system-ui, sans-serif";
+      const tw = ctx.measureText(badgeText).width;
+      const bx = state.width * 0.5 - tw * 0.5 - 12;
+      const by = Math.max(82, c.y - 120);
+      ctx.fillStyle = "rgba(38, 20, 24, 0.82)";
+      ctx.strokeStyle = "rgba(255, 92, 108, 0.5)";
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      ctx.roundRect(bx, by, tw + 24, 24, 999);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.fillStyle = "#ff9aa4";
+      ctx.textAlign = "center";
+      ctx.fillText(badgeText, state.width * 0.5, by + 16);
       ctx.restore();
     }
 
