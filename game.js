@@ -435,10 +435,23 @@
     rheostatReadout.textContent = "50 Ω";
     state.level = 1;
     state.score = 0;
+    state.totalFlow = 0;
+    state.balancePct = 0;
+    state.shakeTimer = 0;
+    state.sparks = [];
+    state.popups = [];
+    state.pulses = [];
+    state.arrayFlash = {};
+    state.selectedArrayId = null;
+    state.hoveredArrayId = null;
+    state.dragState = null;
+    state.keysHeld.clear();
+    state.conveyor.offset = 0;
+    state.conveyor.pods = [];
     state.rhythm.phaseIndex = 0;
     state.rhythm.timer = 0;
     state.rhythm.duration = 8.0;
-    state.rhythm.beatPulse = 0;
+    state.rhythm.beatPulse = 0.8;
     state.rhythm.streak = 0;
     state.rhythm.syncedBeats = 0;
     state.rhythm.feedbackText = "";
@@ -451,6 +464,9 @@
     buildGameplayObjects();
     updateHud();
     updateRheostatIndicators();
+    if (state.mode === "paused" || state.mode === "gameOver" || state.mode === "levelComplete") {
+      setMode("playing");
+    }
   }
 
   function getEffectiveResistance() {
@@ -1761,6 +1777,11 @@
     if (e.key === " " && state.mode !== "title") {
       e.preventDefault();
       setMode(state.mode === "playing" ? "paused" : "playing");
+      return;
+    }
+
+    if (e.key === "r" || e.key === "R") {
+      if (!e.repeat && state.mode !== "title") resetGame();
       return;
     }
 
